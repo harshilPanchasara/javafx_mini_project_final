@@ -1,0 +1,20 @@
+What is Java?|Programming Language|Coffee|Animal|Car|1
+Which keyword is used to inherit a class?|this|super|extends|implements|3
+Which method is entry point?|start()|run()|main()|init()|3
+Which data type stores decimal?|int|float|char|boolean|2
+Who developed Java?|Microsoft|Apple|Sun Microsystems|Google|3
+Which symbol is single-line comment?|//|/* */|#|--|1
+Which loop runs at least once?|for|while|do-while|none|3
+Which keyword creates object?|class|new|object|create|2
+Which operator compares values?|=|==|!=|===|2
+Which package is auto-imported?|java.util|java.io|java.lang|java.net|3
+What is size of int?|2 bytes|4 bytes|8 bytes|Depends|2
+Which is unchecked exception?|IOException|SQLException|NullPointerException|FileNotFoundException|3
+Which keyword stops loop?|exit|stop|break|end|3
+Which concept = same method name?|Inheritance|Encapsulation|Polymorphism|Abstraction|3
+Most restrictive access?|public|protected|default|private|4
+Which allows duplicate?|Set|Map|List|None|3
+Print method?|print()|println()|echo()|show()|2
+Parent of all classes?|Object|Class|Main|Super|1
+Keyword for abstraction?|abstract|interface|extends|final|1
+Best loop when count known?|while|do-while|for|none|3
