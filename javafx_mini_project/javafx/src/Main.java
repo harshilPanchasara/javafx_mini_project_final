@@ -7,8 +7,7 @@ import javafx.stage.Stage;
 import javafx.animation.*;
 import javafx.util.Duration;
 
-import java.io.InputStream;
-import java.io.File;
+import java.io.*;
 import java.util.*;
 
 public class Main extends Application {
@@ -30,30 +29,19 @@ public class Main extends Application {
 
     private VBox card = new VBox(25);
     private StackPane root = new StackPane();
+    private Stage mainStage;
 
     @Override
     public void start(Stage stage) {
+        this.mainStage = stage;
         loadQuestions();
-
-        if (allQuestions.isEmpty()) {
-            showError("No questions found! Please check questions.txt");
-            return;
-        }
-
-        Collections.shuffle(allQuestions);
-        testQuestions = new ArrayList<>(allQuestions.subList(0, Math.min(10, allQuestions.size())));
-
-        setupUI();
 
         Scene scene = new Scene(root, 900, 700);
 
-        // ✅ FIXED CSS LOADING (works with run.bat ZIP)
         try {
             File cssFile = new File("style.css");
             if (cssFile.exists()) {
                 scene.getStylesheets().add(cssFile.toURI().toString());
-            } else {
-                System.out.println("style.css not found in root folder");
             }
         } catch (Exception e) {
             System.out.println("CSS load error");
@@ -63,10 +51,291 @@ public class Main extends Application {
         stage.setScene(scene);
         stage.show();
 
+        showMenu();
+    }
+
+    private void showMenu() {
+        root.getChildren().clear();
+        card.getChildren().clear();
+        card.setAlignment(Pos.CENTER);
+
+        Label title = new Label("QUIZ MASTER PRO");
+        title.setStyle("-fx-font-size: 42px; -fx-text-fill: #ffffff; -fx-font-weight: bold;");
+
+        Button startBtn = new Button("Start Quiz");
+        startBtn.getStyleClass().add("button");
+        startBtn.setPrefWidth(300);
+        startBtn.setOnAction(e -> {
+            if (allQuestions.isEmpty()) {
+                showError("No questions found! Add some in Admin mode.");
+            } else {
+                startQuiz();
+            }
+        });
+
+        Button adminBtn = new Button("Admin Dashboard");
+        adminBtn.getStyleClass().add("button");
+        adminBtn.setStyle("-fx-background-color: linear-gradient(to right, #475569, #64748b);");
+        adminBtn.setPrefWidth(300);
+        adminBtn.setOnAction(e -> showLogin());
+
+        card.getChildren().addAll(title, startBtn, adminBtn);
+        root.getChildren().add(card);
+    }
+
+    private void showLogin() {
+        root.getChildren().clear();
+        VBox loginCard = new VBox(20);
+        loginCard.getStyleClass().add("card");
+        loginCard.setMaxWidth(400);
+        loginCard.setAlignment(Pos.CENTER);
+
+        Label loginTitle = new Label("ADMIN ACCESS");
+        loginTitle.getStyleClass().add("title-label");
+
+        PasswordField passField = new PasswordField();
+        passField.setPromptText("Enter Password");
+        passField.setMaxWidth(300);
+
+        Button loginBtn = new Button("Login");
+        loginBtn.getStyleClass().add("button");
+        loginBtn.setPrefWidth(300);
+
+        Label errorLabel = new Label("");
+        errorLabel.setStyle("-fx-text-fill: #ef4444;");
+
+        loginBtn.setOnAction(e -> {
+            if (passField.getText().equals("harshil")) {
+                showAdminDashboard();
+            } else {
+                errorLabel.setText("Incorrect Password!");
+                shakeAnimation(loginCard);
+            }
+        });
+
+        Button backBtn = new Button("Back to Menu");
+        backBtn.getStyleClass().add("back-button");
+        backBtn.setOnAction(e -> showMenu());
+
+        loginCard.getChildren().addAll(loginTitle, passField, loginBtn, errorLabel, backBtn);
+        root.getChildren().add(loginCard);
+    }
+
+    private void showAdminDashboard() {
+        root.getChildren().clear();
+        VBox adminCard = new VBox(15);
+        adminCard.getStyleClass().add("card");
+        adminCard.setMaxWidth(600);
+        adminCard.setAlignment(Pos.TOP_CENTER);
+
+        Label adminTitle = new Label("ADD NEW QUESTION");
+        adminTitle.getStyleClass().add("title-label");
+
+        TextField qField = new TextField();
+        qField.setPromptText("Question Text");
+
+        TextField[] optFields = new TextField[4];
+        for (int i = 0; i < 4; i++) {
+            optFields[i] = new TextField();
+            optFields[i].setPromptText("Option " + (i + 1));
+        }
+
+        ComboBox<Integer> correctCombo = new ComboBox<>();
+        correctCombo.getItems().addAll(1, 2, 3, 4);
+        correctCombo.setPromptText("Select Correct Option Number");
+        correctCombo.setPrefWidth(Double.MAX_VALUE);
+
+        Button saveBtn = new Button("Save Question");
+        saveBtn.getStyleClass().add("button");
+        saveBtn.setPrefWidth(Double.MAX_VALUE);
+
+        saveBtn.setOnAction(e -> {
+            if (qField.getText().isEmpty() || correctCombo.getValue() == null) {
+                showError("Please fill all fields");
+                return;
+            }
+            for (TextField f : optFields) {
+                if (f.getText().isEmpty()) {
+                    showError("Please fill all options");
+                    return;
+                }
+            }
+
+            String qText = qField.getText();
+            String[] opts = {optFields[0].getText(), optFields[1].getText(), optFields[2].getText(), optFields[3].getText()};
+            int correct = correctCombo.getValue();
+
+            Question newQ = new Question(qText, opts, correct);
+            if (saveQuestionToFile(newQ)) {
+                allQuestions.add(newQ);
+                showSuccess("Question Added Successfully!");
+                qField.clear();
+                for (TextField f : optFields) f.clear();
+                correctCombo.setValue(null);
+            }
+        });
+
+        Button backBtn = new Button("Finish & Exit");
+        backBtn.getStyleClass().add("back-button");
+        backBtn.setOnAction(e -> showMenu());
+
+        Button manageBtn = new Button("Manage Existing Questions");
+        manageBtn.getStyleClass().add("button");
+        manageBtn.setStyle("-fx-background-color: #6366f1;");
+        manageBtn.setPrefWidth(Double.MAX_VALUE);
+        manageBtn.setOnAction(e -> showManageQuestions());
+
+        adminCard.getChildren().addAll(adminTitle, new Label("Question:"), qField, 
+            new Label("Options:"), optFields[0], optFields[1], optFields[2], optFields[3],
+            new Label("Correct Answer:"), correctCombo, saveBtn, manageBtn, backBtn);
+
+        // Styling helper for labels in admin card
+        adminCard.getChildren().forEach(n -> {
+            if (n instanceof Label && !n.getStyleClass().contains("title-label")) {
+                n.getStyleClass().add("form-label");
+            }
+        });
+
+        root.getChildren().add(adminCard);
+    }
+
+    private boolean saveQuestionToFile(Question q) {
+        try {
+            File file = new File("questions.txt");
+            boolean needsNewline = false;
+            
+            // Check if file has content and if it ends with a newline
+            if (file.exists() && file.length() > 0) {
+                try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
+                    raf.seek(file.length() - 1);
+                    int lastByte = raf.read();
+                    if (lastByte != '\n' && lastByte != '\r') {
+                        needsNewline = true;
+                    }
+                }
+            }
+
+            try (FileWriter fw = new FileWriter(file, true);
+                 BufferedWriter bw = new BufferedWriter(fw);
+                 PrintWriter out = new PrintWriter(bw)) {
+                
+                if (needsNewline) {
+                    out.println();
+                }
+                
+                StringBuilder sb = new StringBuilder();
+                sb.append(q.getQuestion()).append("|");
+                sb.append(q.getOption(0)).append("|");
+                sb.append(q.getOption(1)).append("|");
+                sb.append(q.getOption(2)).append("|");
+                sb.append(q.getOption(3)).append("|");
+                sb.append(q.getCorrectAnswer());
+                
+                out.print(sb.toString()); // Use print + println for consistency
+                out.println(); 
+                return true;
+            }
+        } catch (IOException e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    private void showManageQuestions() {
+        root.getChildren().clear();
+        VBox manageCard = new VBox(20);
+        manageCard.getStyleClass().add("card");
+        manageCard.setMaxWidth(800);
+        manageCard.setAlignment(Pos.TOP_CENTER);
+
+        Label title = new Label("MANAGE QUESTIONS");
+        title.getStyleClass().add("title-label");
+
+        VBox listContainer = new VBox(10);
+        listContainer.getStyleClass().add("manage-list");
+
+        for (Question q : allQuestions) {
+            HBox row = new HBox(15);
+            row.getStyleClass().add("manage-item");
+            row.setAlignment(Pos.CENTER_LEFT);
+
+            Label qLabel = new Label(q.getQuestion());
+            qLabel.setStyle("-fx-text-fill: white; -fx-font-size: 14px;");
+            qLabel.setWrapText(true);
+            HBox.setHgrow(qLabel, Priority.ALWAYS);
+
+            Button delBtn = new Button("Delete");
+            delBtn.getStyleClass().add("delete-button");
+            delBtn.setOnAction(e -> {
+                if (deleteQuestion(q)) {
+                    listContainer.getChildren().remove(row);
+                }
+            });
+
+            row.getChildren().addAll(qLabel, delBtn);
+            listContainer.getChildren().add(row);
+        }
+
+        ScrollPane scroll = new ScrollPane(listContainer);
+        scroll.getStyleClass().add("scroll-pane");
+        scroll.setFitToWidth(true);
+        scroll.setPrefHeight(500);
+
+        Button backBtn = new Button("Back to Admin");
+        backBtn.getStyleClass().add("back-button");
+        backBtn.setOnAction(e -> showAdminDashboard());
+
+        manageCard.getChildren().addAll(title, scroll, backBtn);
+        root.getChildren().add(manageCard);
+    }
+
+    private boolean deleteQuestion(Question q) {
+        allQuestions.remove(q);
+        try (PrintWriter out = new PrintWriter(new FileWriter("questions.txt"))) {
+            for (Question question : allQuestions) {
+                StringBuilder sb = new StringBuilder();
+                sb.append(question.getQuestion()).append("|");
+                sb.append(question.getOption(0)).append("|");
+                sb.append(question.getOption(1)).append("|");
+                sb.append(question.getOption(2)).append("|");
+                sb.append(question.getOption(3)).append("|");
+                sb.append(question.getCorrectAnswer());
+                out.println(sb.toString());
+            }
+            return true;
+        } catch (IOException e) {
+            showError("Error deleting question!");
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    private void showSuccess(String message) {
+        Label success = new Label(message);
+        success.setStyle("-fx-text-fill: #22c55e; -fx-font-size: 16px;");
+        VBox currentCard = (VBox) root.getChildren().get(0);
+        currentCard.getChildren().add(currentCard.getChildren().size() - 1, success);
+        
+        PauseTransition pause = new PauseTransition(Duration.seconds(2));
+        pause.setOnFinished(e -> currentCard.getChildren().remove(success));
+        pause.play();
+    }
+
+    private void startQuiz() {
+        index = 0;
+        score = 0;
+        wrongDetails.clear();
+        Collections.shuffle(allQuestions);
+        testQuestions = new ArrayList<>(allQuestions.subList(0, Math.min(10, allQuestions.size())));
+        
+        root.getChildren().clear();
+        setupUI();
         showQuestion();
     }
 
     private void setupUI() {
+        card.getChildren().clear();
+        group = new ToggleGroup(); // Fix: Reset ToggleGroup to prevent accumulation of old radio buttons
         progressLabel.getStyleClass().add("title-label");
         questionLabel.getStyleClass().add("question-label");
         progressBar.getStyleClass().add("progress-bar");
@@ -229,8 +498,18 @@ public class Main extends Application {
 
     private void showError(String message) {
         Label err = new Label(message);
-        err.setStyle("-fx-text-fill: red; -fx-font-size: 20px;");
-        root.getChildren().add(err);
+        err.setStyle("-fx-text-fill: #ef4444; -fx-font-size: 16px;");
+        if (!root.getChildren().isEmpty() && root.getChildren().get(0) instanceof VBox) {
+            VBox currentCard = (VBox) root.getChildren().get(0);
+            if (!currentCard.getChildren().contains(err)) {
+                currentCard.getChildren().add(currentCard.getChildren().size() - 1, err);
+                PauseTransition pause = new PauseTransition(Duration.seconds(2));
+                pause.setOnFinished(e -> currentCard.getChildren().remove(err));
+                pause.play();
+            }
+        } else {
+            root.getChildren().add(err);
+        }
     }
 
     public static void main(String[] args) {
