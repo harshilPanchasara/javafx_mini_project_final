@@ -2,6 +2,8 @@ import javafx.application.Application;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.*;
 import javafx.stage.Stage;
 import javafx.animation.*;
@@ -18,14 +20,22 @@ public class Main extends Application {
 
     private int index = 0;
     private int score = 0;
+    private int attemptedCount = 0;
+    private int elapsedSeconds = 0;
+    private boolean isPaused = false;
+    private boolean feedbackPauseWasRunning = false;
+    private Timeline timerTimeline;
+    private PauseTransition answerFeedbackPause;
 
     private Label progressLabel = new Label();
     private ProgressBar progressBar = new ProgressBar(0);
     private Label questionLabel = new Label();
+    private Label timerLabel = new Label("Time: 00:00");
 
     private RadioButton[] radioButtons = new RadioButton[4];
     private ToggleGroup group = new ToggleGroup();
     private Button nextBtn = new Button("Next Question");
+    private Button pauseBtn = new Button("Pause");
 
     private VBox card = new VBox(25);
     private StackPane root = new StackPane();
@@ -37,6 +47,12 @@ public class Main extends Application {
         loadQuestions();
 
         Scene scene = new Scene(root, 900, 700);
+        scene.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
+            if (e.getCode() == KeyCode.ENTER && isQuizInputActive()) {
+                nextBtn.fire();
+                e.consume();
+            }
+        });
 
         try {
             File cssFile = new File("style.css");
@@ -324,21 +340,34 @@ public class Main extends Application {
     private void startQuiz() {
         index = 0;
         score = 0;
+        attemptedCount = 0;
+        elapsedSeconds = 0;
+        isPaused = false;
         wrongDetails.clear();
         Collections.shuffle(allQuestions);
         testQuestions = new ArrayList<>(allQuestions.subList(0, Math.min(10, allQuestions.size())));
         
         root.getChildren().clear();
         setupUI();
+        startTimer();
         showQuestion();
     }
 
     private void setupUI() {
         card.getChildren().clear();
-        group = new ToggleGroup(); // Fix: Reset ToggleGroup to prevent accumulation of old radio buttons
+        group = new ToggleGroup();
+
+        progressLabel = new Label();
+        questionLabel = new Label();
+        timerLabel = new Label("Time: 00:00");
+        nextBtn = new Button("Next Question");
+        pauseBtn = new Button("Pause");
+        progressBar = new ProgressBar(0);
+
         progressLabel.getStyleClass().add("title-label");
         questionLabel.getStyleClass().add("question-label");
         progressBar.getStyleClass().add("progress-bar");
+        timerLabel.getStyleClass().add("title-label");
 
         for (int i = 0; i < 4; i++) {
             radioButtons[i] = new RadioButton();
@@ -349,11 +378,16 @@ public class Main extends Application {
 
         nextBtn.setOnAction(e -> handleNext());
         nextBtn.getStyleClass().add("button");
+        pauseBtn.getStyleClass().add("back-button");
+        pauseBtn.setOnAction(e -> pauseQuiz());
+
+        HBox topBar = new HBox(15, progressLabel, timerLabel, pauseBtn);
+        topBar.setAlignment(Pos.CENTER);
 
         card.getStyleClass().add("card");
         card.setMaxWidth(600);
         card.setAlignment(Pos.CENTER);
-        card.getChildren().addAll(progressLabel, progressBar, questionLabel,
+        card.getChildren().addAll(topBar, progressBar, questionLabel,
                 radioButtons[0], radioButtons[1], radioButtons[2], radioButtons[3], nextBtn);
 
         root.getChildren().add(card);
@@ -415,26 +449,28 @@ public class Main extends Application {
             ft.play();
 
         } else {
-            showResult();
+            showResult(false);
         }
     }
 
     private void handleNext() {
+        if (isPaused) return;
         if (group.getSelectedToggle() == null) {
             shakeAnimation(nextBtn);
             return;
         }
 
+        attemptedCount++;
         int selected = group.getToggles().indexOf(group.getSelectedToggle()) + 1;
         Question current = testQuestions.get(index);
 
         boolean correct = current.isCorrect(selected);
         if (correct) {
             score++;
-            nextBtn.setText("Correct! ✨");
+            nextBtn.setText("Correct! \u2728");
             nextBtn.setStyle("-fx-background-color: #22c55e;");
         } else {
-            nextBtn.setText("Incorrect ❌");
+            nextBtn.setText("Incorrect \u274C");
             nextBtn.setStyle("-fx-background-color: #ef4444;");
             wrongDetails.add(new String[]{
                     current.getQuestion(),
@@ -446,46 +482,192 @@ public class Main extends Application {
         for (RadioButton rb : radioButtons) rb.setDisable(true);
         nextBtn.setDisable(true);
 
-        PauseTransition pause = new PauseTransition(Duration.seconds(1.2));
-        pause.setOnFinished(e -> {
+        answerFeedbackPause = new PauseTransition(Duration.seconds(1.2));
+        answerFeedbackPause.setOnFinished(e -> {
             nextBtn.setText("Next Question");
             nextBtn.setStyle("");
             nextBtn.setDisable(false);
             index++;
             showQuestion();
+            answerFeedbackPause = null;
         });
-        pause.play();
+        answerFeedbackPause.play();
     }
 
-    private void showResult() {
+    private void showResult(boolean earlyExit) {
+        stopTimer();
+        card.setVisible(true);
         card.getChildren().clear();
         progressBar.setProgress(1.0);
 
         Label finishLabel = new Label("QUIZ COMPLETED");
         finishLabel.getStyleClass().add("title-label");
 
-        Label scoreLabel = new Label(score + " / " + testQuestions.size());
+        int resultOutOf = testQuestions.size();
+        if (earlyExit) {
+            resultOutOf = Math.max(attemptedCount, Math.min(index + 1, testQuestions.size()));
+        }
+        if (resultOutOf <= 0) resultOutOf = 1;
+
+        Label scoreLabel = new Label(score + " / " + resultOutOf);
         scoreLabel.setStyle("-fx-font-size: 48px; -fx-text-fill: #ffffff; -fx-font-weight: bold;");
 
-        Label percentLabel = new Label(Math.round((double) score / testQuestions.size() * 100) + "% Score");
+        Label percentLabel = new Label(Math.round((double) score / resultOutOf * 100) + "% Score");
         percentLabel.setStyle("-fx-text-fill: #38bdf8; -fx-font-size: 20px;");
+
+        int attemptedDisplay = earlyExit ? resultOutOf : attemptedCount;
+        Label attemptedLabel = new Label("Attempted: " + attemptedDisplay + " / " + testQuestions.size());
+        attemptedLabel.setStyle("-fx-text-fill: #cbd5e1; -fx-font-size: 18px;");
+
+        Label timeTakenLabel = new Label("Time Taken: " + formatTime(elapsedSeconds));
+        timeTakenLabel.setStyle("-fx-text-fill: #cbd5e1; -fx-font-size: 18px;");
 
         Button restartBtn = new Button("Try Again");
         restartBtn.getStyleClass().add("button");
-        restartBtn.setOnAction(e -> restartQuiz());
+        restartBtn.setOnAction(e -> startQuiz());
 
-        card.getChildren().addAll(finishLabel, scoreLabel, percentLabel, restartBtn);
+        Button homeBtn = new Button("Home");
+        homeBtn.getStyleClass().add("back-button");
+        homeBtn.setOnAction(e -> showMenu());
+
+        HBox actionButtons = new HBox(12, restartBtn, homeBtn);
+        actionButtons.setAlignment(Pos.CENTER);
+
+        card.getChildren().addAll(finishLabel, scoreLabel, percentLabel, attemptedLabel, timeTakenLabel, actionButtons);
     }
 
-    private void restartQuiz() {
-        index = 0;
-        score = 0;
-        wrongDetails.clear();
-        Collections.shuffle(allQuestions);
-        testQuestions = new ArrayList<>(allQuestions.subList(0, Math.min(10, allQuestions.size())));
-        card.getChildren().clear();
-        setupUI();
-        showQuestion();
+    private void startTimer() {
+        stopTimer();
+        timerLabel.setText("Time: 00:00");
+        timerTimeline = new Timeline(new KeyFrame(Duration.seconds(1), e -> {
+            elapsedSeconds++;
+            timerLabel.setText("Time: " + formatTime(elapsedSeconds));
+        }));
+        timerTimeline.setCycleCount(Timeline.INDEFINITE);
+        timerTimeline.play();
+    }
+
+    private void stopTimer() {
+        if (timerTimeline != null) {
+            timerTimeline.stop();
+            timerTimeline = null;
+        }
+    }
+
+    private void pauseQuiz() {
+        if (isPaused) return;
+        isPaused = true;
+        if (timerTimeline != null) timerTimeline.pause();
+        feedbackPauseWasRunning = answerFeedbackPause != null
+                && answerFeedbackPause.getStatus() == Animation.Status.RUNNING;
+        if (feedbackPauseWasRunning) {
+            answerFeedbackPause.pause();
+        }
+        card.setVisible(false);
+
+        VBox pauseCard = new VBox(15);
+        pauseCard.getStyleClass().add("card");
+        pauseCard.setMaxWidth(320);
+        pauseCard.setAlignment(Pos.CENTER);
+
+        Label pauseLabel = new Label("QUIZ PAUSED");
+        pauseLabel.getStyleClass().add("title-label");
+
+        Button resumeBtn = new Button("Resume");
+        resumeBtn.getStyleClass().add("button");
+        resumeBtn.setPrefWidth(220);
+        resumeBtn.setOnAction(e -> {
+            root.getChildren().remove(pauseCard);
+            card.setVisible(true);
+            isPaused = false;
+            if (timerTimeline != null) timerTimeline.play();
+            if (feedbackPauseWasRunning && answerFeedbackPause != null) {
+                answerFeedbackPause.play();
+            }
+            feedbackPauseWasRunning = false;
+        });
+
+        Button exitBtn = new Button("Exit Quiz");
+        exitBtn.getStyleClass().add("back-button");
+        exitBtn.setPrefWidth(220);
+        exitBtn.setOnAction(e -> {
+            showExitConfirmDialog(() -> {
+                root.getChildren().remove(pauseCard);
+                isPaused = false;
+                showResult(true);
+            });
+        });
+
+        pauseCard.getChildren().addAll(pauseLabel, resumeBtn, exitBtn);
+        root.getChildren().add(pauseCard);
+    }
+
+    private void showExitConfirmDialog(Runnable onConfirm) {
+        StackPane dimLayer = new StackPane();
+        dimLayer.setStyle("-fx-background-color: rgba(15, 23, 42, 0.78);");
+
+        VBox confirmCard = new VBox(16);
+        confirmCard.getStyleClass().add("card");
+        confirmCard.setMaxWidth(450);
+        confirmCard.setAlignment(Pos.CENTER);
+        confirmCard.setStyle(
+                "-fx-background-color: #1e293b; " +
+                "-fx-background-radius: 24; " +
+                "-fx-border-color: rgba(255, 255, 255, 0.16); " +
+                "-fx-border-radius: 24; " +
+                "-fx-border-width: 1.5; " +
+                "-fx-padding: 40;"
+        );
+
+        Label title = new Label("EXIT QUIZ");
+        title.getStyleClass().add("title-label");
+
+        Label message = new Label("Are you sure you want to exit?");
+        message.setStyle("-fx-text-fill: #f8fafc; -fx-font-size: 24px; -fx-font-weight: bold;");
+
+        Label subtitle = new Label("Your result will be calculated from attempted questions.");
+        subtitle.setStyle("-fx-text-fill: #94a3b8; -fx-font-size: 15px;");
+        subtitle.setWrapText(true);
+
+        Button okBtn = new Button("OK");
+        okBtn.getStyleClass().add("button");
+        okBtn.setPrefWidth(150);
+
+        Button cancelBtn = new Button("Cancel");
+        cancelBtn.getStyleClass().add("back-button");
+        cancelBtn.setPrefWidth(150);
+
+        okBtn.setOnAction(e -> {
+            root.getChildren().remove(dimLayer);
+            onConfirm.run();
+        });
+
+        cancelBtn.setOnAction(e -> root.getChildren().remove(dimLayer));
+
+        HBox actions = new HBox(12, okBtn, cancelBtn);
+        actions.setAlignment(Pos.CENTER);
+
+        confirmCard.getChildren().addAll(title, message, subtitle, actions);
+        dimLayer.getChildren().add(confirmCard);
+        root.getChildren().add(dimLayer);
+    }
+
+    private boolean isQuizInputActive() {
+        return !isPaused
+                && card != null
+                && card.isVisible()
+                && root.getChildren().contains(card)
+                && nextBtn != null
+                && !nextBtn.isDisabled()
+                && card.getChildren().contains(nextBtn)
+                && !testQuestions.isEmpty()
+                && index < testQuestions.size();
+    }
+
+    private String formatTime(int totalSeconds) {
+        int minutes = totalSeconds / 60;
+        int seconds = totalSeconds % 60;
+        return String.format("%02d:%02d", minutes, seconds);
     }
 
     private void shakeAnimation(javafx.scene.Node node) {

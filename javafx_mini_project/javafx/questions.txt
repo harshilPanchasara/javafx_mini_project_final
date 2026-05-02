@@ -18,3 +18,5 @@ Print method?|print()|println()|echo()|show()|2
 Parent of all classes?|Object|Class|Main|Super|1
 Keyword for abstraction?|abstract|interface|extends|final|1
 Best loop when count known?|while|do-while|for|none|3
+What should be the ideal size of boolean ?|1 byte|2 bytes|1 bit|4 bytes|3
+What is the size of boolean in java ?|1 byte|2 bytes|1 bit|4 bytes|1
